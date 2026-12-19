@@ -1,0 +1,32 @@
+userdata/
+node_modules/
+*.sqlite*
+*.log
+
+# Local learner state and backups
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+study-progress*.json
+sprachfluss-progress*.json
+/backups/
+/exports/
+/artifacts/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*credentials*.json
+*tokens*.json
+*secrets*.json
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+Sprachfluss-????-??-??.json
