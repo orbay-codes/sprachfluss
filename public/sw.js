@@ -1,5 +1,5 @@
 // Static app files only. Never intercept API calls, sign-in or model downloads.
-const version='sprachfluss-shell-v2'
+const version='sprachfluss-shell-v3'
 const files=new Set(['/','/app.js','/recovery.js','/icons.js','/style.css','/mark.svg',
  '/course.js','/lessons.js','/engine.js','/placement.js','/scenarios.js','/hafen.svg','/voice.js'])
 self.addEventListener('install',event=>event.waitUntil((async()=>{

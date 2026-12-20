@@ -14,6 +14,10 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765) if a browser does not open a
 
 On Windows, you can instead double-click **Start-Sprachfluss.cmd**. The launcher checks for a locally installed Codex Node runtime, then Node on PATH. The app opens the system default browser unless you supply `SPRACH_BROWSER` as the executable path. Use `SPRACH_NO_OPEN=1` or run `node server.mjs` to skip automatic browser launch. Audio support depends on browser voices and microphone permissions; a current Chromium browser is a good starting point.
 
+## Appearance
+
+Use the moon or sun next to the logo to switch themes without leaving your current exercise. In **Settings → Appearance**, choose **Light**, **Dark** or **System**. The default is **System**, which follows your device as its theme changes. The choice is saved in this browser even while offline. It stays separate from your study data.
+
 ## Screenshots
 
 Screenshots were taken from a fresh local profile, without sign-in or personal progress.

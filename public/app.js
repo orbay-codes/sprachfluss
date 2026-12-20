@@ -7,7 +7,37 @@ import {icon} from './icons.js'
 const $=id=>document.getElementById(id), view=$('view'), popup=$('popup')
 const esc=x=>String(x??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]))
 const pages=['Today','Practice','AI Tutor','Vocabulary','Mistakes','Progress','Settings','Skill levels']
-const colors=['#3268ed','#099474','#9057d4','#df752f']
+const colors=['var(--listening)','var(--speaking)','var(--reading)','var(--writing)']
+
+// Keep display preferences local to this browser, independent of study sync.
+const themeKey='sprachfluss.appearance'
+const themes={light:'sun',dark:'moon',system:'system'}
+const systemDark=matchMedia('(prefers-color-scheme: dark)')
+let preference='system'
+try{preference=localStorage.getItem(themeKey)||'system'}catch{}
+function applyTheme(mode){
+ preference=Object.hasOwn(themes,mode)?mode:'system'
+ const dark=preference==='system'?systemDark.matches:preference==='dark'
+ document.documentElement.dataset.theme=dark?'dark':'light'
+ const quick=$('themeSwitch')
+ if(quick){
+  quick.title=dark?'Switch to light mode':'Switch to dark mode'
+  quick.setAttribute('aria-label',quick.title)
+  quick.innerHTML=icon(dark?'sun':'moon',19)
+ }
+ for(const button of document.querySelectorAll('[data-act="theme"]')){
+  button.setAttribute('aria-pressed',String(button.dataset.val===preference))
+ }
+}
+applyTheme(preference)
+systemDark.addEventListener('change',()=>{if(preference==='system')applyTheme('system')})
+window.addEventListener('storage',e=>{
+ if(e.key===themeKey||e.key===null)applyTheme(e.newValue||'system')
+})
+function setTheme(mode){
+ applyTheme(mode)
+ try{localStorage.setItem(themeKey,preference)}catch{toast('Theme changed for this tab only.')}
+}
 const usage='<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a>'
 const sum=a=>a.reduce((x,y)=>x+y,0),min=t=>Math.floor(t/60),time=t=>min(t)+':'+String(t%60).padStart(2,'0')
 const btn=(a,t,c='secondary',v='')=>`<button class="${c}" data-act="${a}" data-val="${esc(v)}">${t}</button>`
@@ -119,10 +149,12 @@ function skillBlurb(i,index){
 }
 function nav(){
  const link=(name,i)=>`<a href="#${i}" class="navlink ${page===name?'active':''}">${icon(name)}${name}${i===3&&countDue()?'<span class="counter">'+countDue()+'</span>':''}</a>`
- $('nav').innerHTML=`<a class="brand" href="#0"><img src="/mark.svg" alt="" width="34">Sprachfluss</a>
+ $('nav').innerHTML=`<div class="brandRow"><a class="brand" href="#0"><img src="/mark.svg" alt="" width="34">Sprachfluss</a>
+ <button class="square" id="themeSwitch" data-act="switchTheme"></button></div>
  <button data-act="menu" class="square mobile" aria-label="Navigation">${icon('menu')}</button>
  <nav>${pages.slice(0,3).map(link).join('')}<div class="navlabel">MY LEARNING</div>${pages.slice(3,6).map((n,i)=>link(n,i+3)).join('')}${link('Skill levels',7)}<div class="push"></div>${link('Settings',6)}
  <a class="profile" href="#6"><span class="avatar">${esc((s.name||'L').slice(0,1).toUpperCase())}</span><div><b>${esc(s.name)}</b><small>German · 4 skills</small></div>${icon('chev',16)}</a></nav>`
+ applyTheme(preference)
 }
 function clean(){
  seq++;placementIndex=null;cancelAudio();stopRec();quiz=null;lesson=null;card=null;checking=false
@@ -479,7 +511,11 @@ function tutor(){
  if(s.chat.length&&connected)$('message').scrollIntoView({block:'nearest'})
 }
 function settings(){
- view.innerHTML=title('Settings')+`<div class="twocol">
+ view.innerHTML=title('Settings')+`<section class="panel appearance">
+ <div><h2 id="appearanceTitle">Appearance</h2><small>Saved automatically in this browser.</small></div>
+ <div role="group" aria-labelledby="appearanceTitle" class="themeOptions">
+ ${Object.entries(themes).map(([mode,symbol])=>`<button data-act="theme" data-val="${mode}" aria-pressed="${preference===mode}">${icon(symbol,17)}${mode[0].toUpperCase()+mode.slice(1)}</button>`).join('')}
+ </div></section><div class="twocol">
  <section class="panel form"><h2>Learning plan</h2>
  ${field('First name',`<input id="name" maxlength="24" value="${esc(s.name)}">`)}
  ${btn('go','Manage skill levels '+icon('chev',16),'secondary',7)}
@@ -551,6 +587,8 @@ async function action(b){
   case 'rank':{
    let [i,r]=v.split(',').map(Number);setRank(s,i,r,'Manual',date);save();go('Skill levels');break
   }
+  case 'switchTheme':setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');break
+  case 'theme':setTheme(v);break
   case 'menu':$('nav').classList.toggle('show');break
   case 'go':go(pages[n]);break
   case 'close':popup.close();break
