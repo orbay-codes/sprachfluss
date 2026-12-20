@@ -1,3 +1,4 @@
+import {getAsset} from './speech.mjs'
 import {randomUUID} from 'node:crypto'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
@@ -18,7 +19,7 @@ db.prepare('INSERT OR IGNORE INTO progress VALUES(1,0,?)').run(JSON.stringify(em
 db.prepare("INSERT OR IGNORE INTO meta(k,v) VALUES('database',?)").run(randomUUID())
 const database=db.prepare("SELECT v FROM meta WHERE k='database'").get().v
 const auth=connection(k=>db.prepare('SELECT v FROM meta WHERE k=?').get(k)?.v,(k,v)=>db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run(k,v),origin)
-const files={'/sw.js':'sw.js','/recovery.js':'recovery.js','/placement.js':'placement.js','/course.js':'course.js','/scenarios.js':'scenarios.js','/voice.js':'voice.js','/':'index.html','/app.js':'app.js','/engine.js':'engine.js','/lessons.js':'lessons.js','/style.css':'style.css','/hafen.svg':'hafen.svg','/icons.js':'icons.js','/favicon.ico':'mark.svg','/mark.svg':'mark.svg'}
+const files={'/piper.js':'piper.js','/speech-text.js':'speech-text.js','/sw.js':'sw.js','/recovery.js':'recovery.js','/placement.js':'placement.js','/course.js':'course.js','/scenarios.js':'scenarios.js','/voice.js':'voice.js','/':'index.html','/app.js':'app.js','/engine.js':'engine.js','/lessons.js':'lessons.js','/style.css':'style.css','/hafen.svg':'hafen.svg','/icons.js':'icons.js','/favicon.ico':'mark.svg','/mark.svg':'mark.svg'}
 const types={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml'}
 const server=createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
@@ -34,8 +35,19 @@ const server=createServer(async(req,res)=>{
   try{await auth.finish(url.searchParams)}catch(e){status='failed'}
   res.writeHead(303,{location:'/?login='+status+'#settings'});return res.end()
  }
+ if(req.method==='GET'&&path.startsWith('/speech-v1/')){
+  if(req.headers['sec-fetch-site']!=='same-origin'||url.search)return send({},403)
+  try{
+   const bytes=await getAsset(path.slice('/speech-v1/'.length))
+   if(!bytes)return send({},404)
+   const mime=path.endsWith('.mjs')?'text/javascript':path.endsWith('.wasm')?'application/wasm':'application/octet-stream'
+   res.writeHead(200,{'Content-Type':mime,'Content-Length':bytes.length,'Cache-Control':'private, max-age=31536000, immutable'})
+   return res.end(bytes)
+  }catch{return send({error:'Voice download unavailable or invalid.'},502)}
+ }
  if(req.method==='GET'&&Object.hasOwn(files,path)){
   const file=files[path]
+  if(file==='piper.js')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
   if(file==='voice.js') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/ 'wasm-unsafe-eval'; connect-src https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co")
   try{
    let bytes=readFileSync(join(root,'public',file))

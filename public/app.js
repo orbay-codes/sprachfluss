@@ -1,3 +1,4 @@
+import {sentences,speechChunks,spokenGerman,voiceSelection} from './speech-text.js'
 import {openStudy} from './recovery.js'
 import {levels,tests,lengths,upgrade,setRank,assessStep,progression} from './placement.js'
 import {steps,names,material,vocabulary,readLevel} from './course.js'
@@ -212,7 +213,7 @@ function start(i=nextSkill(),index=nextUnit(i),assessment=false,media=null){
  const module=built&&!assessment?(activeModule(i,index)||{rank,k:0,scores:[],assisted:false}):null
  const k=module?.k??0
  let l=built?material(index,i,rank,k):media||pool()[index]
- lesson={i,index,l,assessment,rank,module,k,line:0,round:0,score:[],sentences:l.audio.match(/[^.!?]+[.!?]*/g).map(t=>t.trim()).filter(Boolean)}
+ lesson={i,index,l,assessment,rank,module,k,line:0,round:0,score:[],sentences:sentences(l.audio)}
  lastActive=Date.now()
  const id=key(), test=assessment?'Weekly check-in · '+(i+1)+'/4':''
  view.innerHTML=`<div class="row">${btn('go',icon('back',17)+'Back','quiet',0)}<span class="pill">${icon('clock',16)}<span id="timer">${time(d.time[i])} / ${targets[i]} min</span></span></div>
@@ -225,9 +226,11 @@ function start(i=nextSkill(),index=nextUnit(i),assessment=false,media=null){
  if(i===0){
   if(media){soundURL=URL.createObjectURL(l.file);ex.innerHTML=`<h2>Your clip</h2><video controls src="${soundURL}"></video><p>Type the matching passage below.</p>`;lesson.sentences=[l.audio];dictate();return}
   ex.innerHTML=`<div class="row"><h2>Listen to the clip</h2><select id="rate" aria-label="Playback speed">${[0.65,0.8,0.9,1,1.1,1.2].map(n=>`<option value="${n}" ${s.rate===n?'selected':''}>${n}×</option>`).join('')}</select></div>
+  <div id="voiceList" class="section"></div><small>Piper downloads on first play · about 93 MB</small>
   <div class="player">${btn('play',icon('play',22)+'<span>Play</span>','primary','all')}<div class="wave">${Array.from({length:52},(_,j)=>`<i style="height:${7+Math.abs(Math.sin(j*.83)*Math.cos(j*.29))*36}px"></i>`).join('')}</div></div>
   <div class="row wrap"><div class="flex">${btn('line','‹','secondary',-1)}${btn('play',icon('sound',16)+'<span id="lineno">1 / '+lesson.sentences.length+'</span>','secondary','one')}${btn('line','›','secondary',1)}</div>${btn('reveal','Show transcript','link')}</div>
   <div id="transcript" class="passage" hidden>${clickable(l.audio)}</div><div id="voiceNotice"></div><hr><div id="quiz"></div>`
+  listVoices()
   ask(l.questions?.[0]||l.aq)
  }else if(i===2){
   ex.innerHTML=`<div class="row"><h2>Lesetext</h2>${btn('play',icon('sound',18)+'Read aloud','secondary','text')}</div><div class="passage">${clickable(l.text)}</div><div id="voiceNotice"></div><hr><div id="quiz"></div>`
@@ -336,66 +339,84 @@ function addMistake(bad,fix,why,i=lesson?.i??1){
 }
 
 
-let pendingSpeech,utterance,recognizer,recording,soundURL,clipBusy=false
+let utterance,recognizer,recording,soundURL,clipBusy=false
 const voices=()=>window.speechSynthesis?.getVoices().filter(v=>v.lang.toLowerCase().startsWith('de'))||[]
 function notice(msg){let n=$('voiceNotice');if(n)n.innerHTML=`<p class="note">${msg} ${btn('go','Voice settings','link',6)}</p>`;else toast(msg,6000)}
-let voiceWorker,ctx,sound,voiceId=0
-function fallback(t,b){
- const id=++voiceId, rate=Number($('rate')?.value||s.rate)
- let parts=t.match(/[^.!?]{1,275}[.!?]*/g)?.filter(x=>x.trim())||[t]
- let wait
+let voiceWorker,workerName,ctx,sound,voiceId=0,voiceTimeout
+function localSpeech(t,b,speaker){
+ const id=++voiceId,rate=Number($('rate')?.value||s.rate)
+ const classic=speaker==='MMS'
+ const parts=speechChunks(t)
+ let next,waiting=false
  function fail(){
   if(voiceId!==id)return
-  clearTimeout(wait)
   voiceWorker?.terminate();voiceWorker=null;cancelAudio()
-  notice('The local voice could not load. Use Edge or Chrome with a German voice or import a clip under Practice.')
+  notice('Voice unavailable. Start Sprachfluss and connect to the internet for the first download, or select a different voice.')
+ }
+ function prepare(){
+  if(!parts.length||waiting||next||id!==voiceId)return
+  waiting=true
+  voiceTimeout=setTimeout(fail,270000)
+  const text=parts.shift()
+  voiceWorker.postMessage({id,speaker,rate,text:classic?spokenGerman(text):text})
+ }
+ function play(){
+  if(id!==voiceId||sound)return
+  if(!next){if(!waiting)cancelAudio();return}
+  sound=ctx.createBufferSource();sound.buffer=next;next=null
+  if(classic)sound.playbackRate.value=rate
+  sound.connect(ctx.destination)
+  sound.onended=()=>{if(id===voiceId){sound=null;play()}}
+  sound.start()
+  markHeard(b)
+  if(b)b.innerHTML=icon('pause',16)+'Stop'
+  prepare()
  }
  try{
   ctx??=new AudioContext();ctx.resume().catch(fail)
-  voiceWorker??=new Worker('/voice.js',{type:'module'})
+  if(workerName!==speaker){voiceWorker?.terminate();voiceWorker=null;workerName=speaker}
+  voiceWorker??=new Worker(classic?'/voice.js':'/piper.js',{type:'module'})
   utterance={}
-  if(b){b.dataset.prev=b.innerHTML;b.classList.add('playing');b.innerHTML='Loading voice…'}
-  const send=()=>{
-   if(voiceId!==id)return
-   if(!parts.length){cancelAudio();return}
-   wait=setTimeout(fail,90000)
-   voiceWorker.postMessage({id,text:parts.shift().trim().replace('19.30','neunzehn Uhr dreißig')})
-  }
+  if(b){b.dataset.prev=b.innerHTML;b.classList.add('playing');b.innerHTML='Loading '+speaker+'…'}
   voiceWorker.onerror=fail
   voiceWorker.onmessage=({data})=>{
    if(id!==data.id||voiceId!==id)return
-   clearTimeout(wait)
+   clearTimeout(voiceTimeout);waiting=false
    if(data.error||!data.audio?.length)return fail()
-   const buf=ctx.createBuffer(1,data.audio.length,data.rate)
-   buf.copyToChannel(data.audio,0)
-   sound=ctx.createBufferSource();sound.buffer=buf;sound.playbackRate.value=rate
-   sound.connect(ctx.destination);sound.onended=send;sound.start();if(placementIndex===0)heardPassage();else if(lesson?.i===0&&b?.dataset.val==='all')lesson.heard=true
-   if(b)b.innerHTML=icon('pause',16)+'Stop'
+   try{
+    next=ctx.createBuffer(1,data.audio.length,data.rate)
+    next.copyToChannel(data.audio,0)
+    play()
+   }catch{fail()}
   }
-  send()
+  prepare()
  }catch{fail()}
 }
+function markHeard(b){
+ if(placementIndex===0)heardPassage()
+ else if(lesson?.i===0&&b?.dataset.val==='all')lesson.heard=true
+}
 function cancelAudio(){
- voiceId++;if(sound){sound.onended=null;sound.stop();sound=null}
+ clearTimeout(voiceTimeout);voiceId++
+ if(voiceWorker&&workerName!=='MMS')voiceWorker.postMessage({id:voiceId})
+ if(sound){sound.onended=null;sound.stop();sound=null}
  if(utterance){utterance.onend=null;utterance.onerror=null;window.speechSynthesis?.cancel();utterance=null}
  document.querySelectorAll('.playing').forEach(b=>{b.classList.remove('playing');b.innerHTML=b.dataset.prev})
 }
 function speak(t,b){
  const previous=b?.classList.contains('playing');cancelAudio()
- if(previous)return
- if(s.voice==='Local German model')return fallback(t,b)
- let v=voices(),chosen=v.find(x=>x.name===s.voice)||v.find(x=>x.lang==='de-DE')||v[0]
- if(!chosen){
-  modal('Choose German audio','<p>Your browser has no German voice. Enable the optional German speech model for this app. Your browser downloads the model (38 MB) and its runtime, then reads each sentence on this device.</p><small>Personal use · <a target="_blank" rel="noreferrer" href="https://huggingface.co/facebook/mms-tts-deu">Meta MMS</a> via Xenova and Transformers.js · CC BY-NC 4.0</small><div class="actions section">'+btn('enableVoice','Enable & play','primary')+btn('close','Cancel')+'</div>')
-  pendingSpeech={t,b};return
- }
- else if($('voiceNotice'))$('voiceNotice').innerHTML=''
+ if(previous||!t?.trim())return
+ if($('voiceNotice'))$('voiceNotice').innerHTML=''
+ const selected=voiceSelection(s.voice)
+ if(['Thorsten','Kerstin','MMS'].includes(selected))return localSpeech(t,b,selected)
+ const chosen=voices().find(x=>x.name===selected)
+ if(!chosen)return notice('That browser voice is unavailable. Select Thorsten or Kerstin.')
  let u=utterance=new SpeechSynthesisUtterance(t);u.lang='de-DE';u.rate=Number($('rate')?.value||s.rate)
- if(chosen)u.voice=chosen
+ u.voice=chosen
  if(b){b.dataset.prev=b.innerHTML;b.classList.add('playing');b.innerHTML=icon('pause',16)+'Stop'}
  u.onend=()=>{if(u===utterance)cancelAudio()}
- u.onerror=()=>{if(u===utterance){cancelAudio();notice('Playback failed. Select a German voice or try Edge.')}}
- u.onstart=()=>{if(placementIndex===0)heardPassage();else if(lesson?.i===0&&b?.dataset.val==='all')lesson.heard=true};window.speechSynthesis.speak(u)
+ u.onerror=()=>{if(u===utterance){cancelAudio();notice('Playback failed. Try another voice.')} }
+ u.onstart=()=>{if(u===utterance)markHeard(b)};window.speechSynthesis.speak(u)
 }
 function stopRec(){
  if(recognizer){recognizer.onresult=null;recognizer.abort();recognizer=null}
@@ -530,14 +551,17 @@ function settings(){
  <section class="panel form"><h2>Audio & speech</h2>
  <div id="voiceList"></div>${field('Playback speed',`<select id="rate">${opts([0.65,0.8,0.9,1,1.1,1.2],s.rate)}</select>`)}
  <label class="flex"><input type="checkbox" id="auto" ${s.auto?'checked':''}>Read tutor replies aloud</label>
- ${btn('play',icon('sound',17)+'Test voice','secondary','test')}<div id="voiceNotice"></div><small>The optional local voice downloads a 38 MB model and runtime from Hugging Face and jsDelivr. <a target="_blank" rel="noreferrer" href="https://huggingface.co/facebook/mms-tts-deu">Meta MMS</a> via Xenova, CC BY-NC 4.0. Dictation and some voices may use your browser’s online speech services. Manual recordings stay in memory until you leave the exercise.</small></section>
+ ${btn('play',icon('sound',17)+'Test voice','secondary','test')}<div id="voiceNotice"></div><small>Piper runs locally. First play downloads about 93 MB, then 63 MB for the second voice. <a href="https://huggingface.co/rhasspy/piper-voices/tree/main/de/de_DE" target="_blank" rel="noreferrer">German Piper voices</a> · The original <a target="_blank" rel="noreferrer" href="https://huggingface.co/facebook/mms-tts-deu">Meta MMS</a> voice is for non-commercial use (CC BY-NC 4.0).</small></section>
  <section class="panel form"><h2>Local data</h2><p>Progress is saved in this browser and synced to the userdata folder beside the launcher. Exports include study history and conversations. Credentials are excluded.</p>
  ${btn('export','Export progress') }<label>Restore from a JSON export<input id="restore" type="file" accept=".json"></label>${btn('restore','Restore progress')}${btn('quit','Stop local server','quiet')}</section></div>`
  listVoices();showModels()
 }
 function listVoices(){
  if(!$('voiceList'))return
- $('voiceList').innerHTML=field('German voice',`<select id="voice"><option value="">Browser default</option>${opts([...voices().map(v=>v.name),'Local German model'],s.voice)}</select>`)+(voices().length?'':'<small>No built-in German voice detected. Select the local model or try Edge.</small>')
+ const selected=voiceSelection(s.voice)
+ const options=[['Thorsten','Thorsten · Piper'],['Kerstin','Kerstin · Piper'],['MMS','Original · Meta MMS'],...voices().map(v=>[v.name,v.name])]
+ if(!options.some(([value])=>value===selected))options.push([selected,selected+' (unavailable)'])
+ $('voiceList').innerHTML=field('German voice',`<select id="voice">${options.map(([value,label])=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`).join('')}</select>`)
 }
 window.speechSynthesis?.addEventListener('voiceschanged',listVoices)
 function showModels(){if($('models')&&models.length)$('models').innerHTML=field('Tutor model','<select id="model">'+models.map(m=>`<option value="${esc(m.id)}" ${s.model===m.id?'selected':''}>${esc(m.name)}</option>`).join('')+'</select>')}
@@ -610,9 +634,8 @@ async function action(b){
    cancelAudio();lesson.line=(lesson.line+n+len)%len
    $('lineno').textContent=(lesson.line+1)+' / '+len;break
   }
-  case 'enableVoice':s.voice='Local German model';save();listVoices();popup.close();fallback(pendingSpeech.t,pendingSpeech.b);break
   case 'play':{
-   let t=v==='test'?'Guten Tag! Schön, dass du heute wieder dabei bist.':v==='card'?card.de:v==='one'?lesson.sentences[lesson.line]:v==='dict'?lesson.sentences[lesson.dictLine]:v==='all'?lesson.l.audio:v==='text'?lesson.l.text:v==='speak'?lesson.l.speak:s.chat[n].t
+   let t=v==='test'?'Hallo! Unser Zug nach Duisburg kommt heute leider erst um halb acht. Wollen wir uns direkt am Bahnhof treffen?':v==='card'?card.de:v==='one'?lesson.sentences[lesson.line]:v==='dict'?lesson.sentences[lesson.dictLine]:v==='all'?lesson.l.audio:v==='text'?lesson.l.text:v==='speak'?lesson.l.speak:s.chat[n].t
    speak(t,b);break
   }
   case 'mic':listen(v,b);break
@@ -641,7 +664,7 @@ async function action(b){
    modal('Recall the correction',`<p>${esc(m.why)}</p><p><s>${esc(m.bad)}</s></p>${area('rewrite','Write the corrected answer…')}<div id="result">${btn('compare','Compare','primary',n)}</div>`);break
   }
   case 'compare':$('result').innerHTML=`<p>${norm($('rewrite').value)===norm(s.mistakes[n].fix)?'Correct!':'Suggested answer'}</p><p>${esc(s.mistakes[n].fix)}</p>${btn('resolve','Mark resolved','primary',n)}`;break
-  case 'prefs':s.name=$('name').value.trim()||'Learner';s.goal=Number($('goal').value);s.adaptive=$('adaptive').checked;setup();save();nav();toast('Plan updated');break
+  case 'prefs':s.name=$('name').value.trim()||'Orbay';s.goal=Number($('goal').value);s.adaptive=$('adaptive').checked;setup();save();nav();toast('Plan updated');break
   case 'login':location.assign((await api('login')).url);break
   case 'logout':{
    let result=await api('logout');connected=false;models=[];s.model='';save();settings()
@@ -695,6 +718,7 @@ document.addEventListener('change',e=>{
   run.choices=Object.fromEntries([...view.querySelectorAll('.test input:checked')].map(el=>[el.id||el.name,el.value]))
   schedule()
  }
+ if(id==='voice'||id==='rate')cancelAudio()
  if(['role','model','rate','voice','auto'].includes(id)){
   if(id==='role'&&s.chat.length){if(!confirm('Start a new chat for this scenario?')){e.target.value=s.role||'Everyday conversation';return}s.chat=[];$('messages').innerHTML=''}
   s[id]=id==='auto'?checked:id==='rate'?Number(value):value;schedule()
@@ -785,7 +809,7 @@ function placementScreen(i){
  view.innerHTML=`<div class="row">${btn('go',icon('back',16)+'Save & exit','quiet',7)}<span class="pill">Placement · Round ${run.steps.length+1}</span></div>
  <div class="flex section">${badge(i)}<h1>${skills[i]} · ${levels[r]}</h1></div>
  <div class="panel section test"><div class="eyebrow">${receptive?'Comprehension':'Self-assessment'}</div>
- ${i===0?`<h2>Listen before answering</h2><p>Listen without a transcript. Replay if you need to. If playback fails, you can exit and set a provisional level manually.</p>${btn('testPlay',icon('play',16)+'Play passage','primary')}<div id="voiceNotice"></div>`:i===2?`<p lang="de" class="passage">${esc(x.text)}</p>`:`<p class="prompt" lang="de">${esc(x.prompt)}</p>
+ ${i===0?`<h2>Listen before answering</h2><div id="voiceList" class="section"></div><small>Piper downloads on first play · about 93 MB</small><p>Listen without a transcript. Replay if you need to. If playback fails, you can exit and set a provisional level manually.</p>${btn('testPlay',icon('play',16)+'Play passage','primary')}<div id="voiceNotice"></div>`:i===2?`<p lang="de" class="passage">${esc(x.text)}</p>`:`<p class="prompt" lang="de">${esc(x.prompt)}</p>
  <small>${i===1?'Speak aloud for '+lengths[0][r]+'. You can record and replay your answer or speak without a microphone.':'Aim for '+lengths[1][r]+' words. Try without translation tools.'}</small>
  ${i===1?`<div class="actions section">${btn('record',icon('Speaking',16)+'Record')}${btn('mic','Dictate','secondary','placeDraft')}</div><div id="playback"></div><div id="voiceNotice"></div><label class="flex section"><input id="spoken" type="checkbox">I have answered aloud</label>`:''}
  ${area('placeDraft',i===1?'Optional notes or dictation…':'Schreibe hier …',run.draft)}<small id="pwc">${wordTotal(run.draft)} words</small>
@@ -793,7 +817,7 @@ function placementScreen(i){
  ${x.checks.map((t,j)=>`<label class="pick"><input type="checkbox" id="criterion${j}">${esc(t)}</label>`).join('')}<label class="pick"><input id="none" type="checkbox">None yet</label>`}
  ${receptive?x.items.map((q,j)=>`<fieldset><legend>${j+1}. ${esc(q[0])}</legend>${placementOrder[j].map(k=>`<label class="pick"><input type="radio" name="p${j}" value="${k}">${esc(q[k])}</label>`).join('')}</fieldset>`).join(''):''}
  <div class="actions section">${btn('placeScore','Check this round '+icon('arrow',16),'primary')}${btn('tooHard','Too difficult','quiet')}</div></div>`
- if(i===0)placementHeard=run.heard===true
+ if(i===0){listVoices();placementHeard=run.heard===true}
  for(const el of view.querySelectorAll('.test input'))el.checked=run.choices?.[el.id||el.name]===el.value
  schedule()
 }

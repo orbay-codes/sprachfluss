@@ -39,7 +39,7 @@ Browser UI (vanilla JavaScript modules)
 
 - `public/engine.js` schedules study and vocabulary review; `public/course.js`, `public/placement.js`, `public/scenarios.js` and `public/lessons.js` provide placement and lesson content.
 - `public/app.js` renders the UI; `public/recovery.js` and `public/sw.js` support offline recovery. A revision check pauses conflicting saves rather than overwriting work from a second tab.
-- `server.mjs` serves the UI on loopback and stores progress in `userdata/study.sqlite`. `auth.mjs` handles the optional sign-in and tutor calls. `public/voice.js` runs the optional speech model in a worker.
+- `server.mjs` serves the UI on loopback and stores progress in `userdata/study.sqlite`. `auth.mjs` handles the optional sign-in and tutor calls. `public/piper.js` and `public/voice.js` run speech models in workers. `speech.mjs` downloads and verifies Piper assets.
 
 ## When the server stops
 
@@ -85,9 +85,9 @@ The adaptive plan compares up to 12 scores per skill over the preceding 14 days.
 
 ## Audio
 
-Use **Settings → Test voice**. If the browser lacks a German voice, choose **Local German model**. The first use downloads the model (about 38 MB) and speech runtime. Allow time for loading. Files may be cached by your browser. The optional model runs inside a browser worker. It is intended for personal, non-commercial use. Short sentences work best. Browser dictation may require internet access and microphone permission. If unavailable, use Record or type instead.
+Choose Thorsten (default) or Kerstin in a listening exercise or under **Settings**. Select **Test voice** to preview. The first Piper voice downloads about 93 MB, including the shared runtime. The second adds about 63 MB. Playback runs locally and can work offline while the files remain cached. Slowing playback preserves pitch. Browser voices and Original (Meta MMS) remain available. Browser dictation may require internet access and microphone permission.
 
-See [Third-party notices](THIRD_PARTY_NOTICES.md). The fallback uses [Meta MMS German](https://huggingface.co/facebook/mms-tts-deu) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), converted to [quantized ONNX by Xenova](https://huggingface.co/Xenova/mms-tts-deu), with [Transformers.js 2.17.2](https://www.npmjs.com/package/@xenova/transformers). Runtime and model downloads come from jsDelivr and Hugging Face. They are not bundled in the ZIP.
+See [Third-party notices](THIRD_PARTY_NOTICES.md). The optional original voice uses [Meta MMS German](https://huggingface.co/facebook/mms-tts-deu) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), converted to [quantized ONNX by Xenova](https://huggingface.co/Xenova/mms-tts-deu), with [Transformers.js 2.17.2](https://www.npmjs.com/package/@xenova/transformers). Runtime and model downloads come from jsDelivr and Hugging Face. They are not bundled in the ZIP.
 
 ## Optional ChatGPT connection
 
